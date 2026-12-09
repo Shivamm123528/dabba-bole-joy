@@ -799,3 +799,18 @@ header { min-height: 110px; }
   .addressBar { grid-template-columns: 1fr; gap: 8px; }
   .heroCopy { max-width: 100%; }
 }
+
+.contactsGrid { display: grid; grid-template-columns: minmax(230px, 2fr) minmax(0, 3fr); gap: 20px; align-items: start; }
+.contactList dt { margin-top: 16px; font-weight: 700; }
+.contactList dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+#feedbackForm fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+#feedbackForm .field { margin-bottom: 16px; }
+#feedbackStatus:empty { margin: 0; }
+.planSaving { display: block; color: var(--ink); margin-top: 7px; }
+.cost s, .planTile s { font-size: .82em; font-weight: 400; }
+.orderSaving { color: #ffdd89; }
+@media (max-width: 560px) {
+  .contactsGrid { grid-template-columns: 1fr; }
+  header nav { flex-wrap: wrap; }
+  .planTile span { display: block; margin-left: 0; }
+}

@@ -24,9 +24,9 @@ const meals = {
   },
 };
 const plans = {
-  daily: { name: "Daily", days: 1, rate: 169 },
-  weekly: { name: "Weekly", days: 5, rate: 159 },
-  monthly: { name: "Monthly", days: 20, rate: 154 },
+  daily: { name: "Daily", days: 1, rate: 159, discount: 0 },
+  weekly: { name: "Weekly", days: 7, rate: 151, discount: 5 },
+  monthly: { name: "Monthly", days: 30, rate: 143, discount: 10 },
 };
 const extras = {
   chapati: ["Chapati", "1 piece", 8],
@@ -78,13 +78,12 @@ function addDays(day, n) {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 }
-function weekday(day) {
-  return ![0, 6].includes(new Date(day + "T12:00:00Z").getUTCDay());
+function planSaving(p) {
+  return p.days * (plans.daily.rate - p.rate);
 }
 function firstDate() {
   let d = todayIST();
   if (timeIST() >= "13:30") d = addDays(d, 1);
-  while (!weekday(d)) d = addDays(d, 1);
   return d;
 }
 function dayLabel(d) {
@@ -118,6 +117,7 @@ const state = {
   authMode: "signin",
   pending: null,
   ordersMessage: "",
+  feedback: { kind: "Suggestion", message: "", request: null, sending: false, status: "" },
 };
 state.slot = Object.keys(availableSlots(state.start))[0];
 let config = { url: "", key: "" },
@@ -141,13 +141,10 @@ function setSession(x) {
   } catch {}
 }
 function schedule() {
-  let d = state.start,
-    rows = [];
-  while (rows.length < plans[state.plan].days) {
-    if (weekday(d)) rows.push({ date: d, meal: state.perDay[d] || state.meal });
-    d = addDays(d, 1);
-  }
-  return rows;
+  return Array.from({ length: plans[state.plan].days }, (_, index) => {
+    const date = addDays(state.start, index);
+    return { date, meal: state.perDay[date] || state.meal };
+  });
 }
 function totals() {
   const p = plans[state.plan],
@@ -199,17 +196,9 @@ function toast(t) {
   }, 4300);
 }
 function selection(k) {
-  return (
-    '<option value="' +
-    k +
-    '" ' +
-    (state.plan === k ? "selected" : "") +
-    ">" +
-    plans[k].name +
-    " · " +
-    money(plans[k].rate) +
-    "/lunch</option>"
-  );
+  const p = plans[k];
+  const total = money(p.days * p.rate);
+  return `<option value="${k}" ${state.plan === k ? "selected" : ""}>${p.name} · ${total} for ${p.days} ${p.days === 1 ? "day" : "days"}</option>`;
 }
 function menu() {
   const plan = plans[state.plan];
@@ -218,16 +207,19 @@ function menu() {
   )
     .map(
       ([k, m]) =>
-        `<article class="card"><div class="photo"><img src="${m.img}" alt="${esc(m.desc)}"><span class="tag">VEG</span><span class="cost">${money(plan.rate)}<small> / lunch</small></span></div><div class="cardContent"><div class="titleprice"><h3>${m.name}</h3></div><p>${m.desc}</p><div class="flex"><button class="primary" data-act="choose" data-k="${k}">Choose ${m.name} →</button><button class="textBtn" data-act="portions" data-k="${k}">Portions</button></div></div></article>`,
+        `<article class="card"><div class="photo"><img src="${m.img}" alt="${esc(m.desc)}"><span class="tag">VEG</span><span class="cost">${plan.discount ? `<s>${money(plans.daily.rate)}</s> ` : ""}${money(plan.rate)}<small> / lunch</small></span></div><div class="cardContent"><div class="titleprice"><h3>${m.name}</h3></div><p>${m.desc}</p><div class="flex"><button class="primary" data-act="choose" data-k="${k}">Choose ${m.name} →</button><button class="textBtn" data-act="portions" data-k="${k}">Portions</button></div></div></article>`,
     )
     .join(
       "",
-    )}</div></section><section class="plans"><h2 class="sectiontitle">Lunch plans</h2><div class="planGrid">${Object.values(
+    )}</div></section><section class="plans"><h2 class="sectiontitle">Lunch plans</h2><p>One lunch every calendar day, including weekends and holidays.</p><div class="planGrid">${Object.values(
     plans,
   )
     .map(
       (p) =>
-        `<div class="planTile"><strong>${p.name}</strong><span>${p.days} weekday lunch${p.days === 1 ? "" : "es"} · ${money(p.rate * p.days)} total</span></div>`,
+        `<div class="planTile"><strong>${p.name}</strong>
+          <span>${p.days} lunch${p.days === 1 ? "" : "es"} · ${money(p.rate * p.days)} total</span>
+          <span>${p.discount ? `<s>${money(plans.daily.rate)}</s> ` : ""}${money(p.rate)} per lunch</span>
+          ${p.discount ? `<b class="planSaving">${p.discount}% off · Save ${money(planSaving(p))}</b>` : ""}</div>`,
     )
     .join("")}</div></section>`;
 }
@@ -235,7 +227,7 @@ function checkout() {
   let p = plans[state.plan],
     m = meals[state.meal],
     sc = schedule();
-  return `<div class="pageHead"><button class="back" data-act="menu">← Back to menu</button><h1 class="pageTitle">Build your dabba</h1></div><div class="checkoutGrid"><section><div class="panel"><div class="flex"><div><p class="eyebrow">YOUR SELECTION</p><h2>${m.name}</h2></div><img class="mealThumb" src="${m.img}" alt="${m.name}"></div><div class="formgrid"><label class="field">Plan<select id="plan">${Object.keys(plans).map(selection).join("")}</select></label><label class="field">First delivery<input id="start" type="date" min="${firstDate()}" value="${state.start}"></label><label class="field wide">Delivery time (IST)<select id="slot">${options(availableSlots(state.start), state.slot)}</select></label></div>${p.days > 1 ? `<details><summary>Choose thali for each of your ${p.days} lunches</summary><div class="schedule">${sc.map((r) => `<label class="lineRow">${dayLabel(r.date)}<select aria-label="Thali for ${r.date}" data-day="${r.date}">${options({ north: "North thali", south: "South thali" }, r.meal)}</select></label>`).join("")}</div></details>` : ""}</div><div class="panel"><h2>Extras for your lunch</h2><p class="dim">${p.days > 1 ? "Selected extras repeat on every lunch in this plan." : "Choose as many extra portions as you need, up to 9 of each."}</p>${Object.entries(
+  return `<div class="pageHead"><button class="back" data-act="menu">← Back to menu</button><h1 class="pageTitle">Build your dabba</h1></div><div class="checkoutGrid"><section><div class="panel"><div class="flex"><div><p class="eyebrow">YOUR SELECTION</p><h2>${m.name}</h2></div><img class="mealThumb" src="${m.img}" alt="${m.name}"></div><div class="formgrid"><label class="field">Plan<select id="plan">${Object.keys(plans).map(selection).join("")}</select></label><label class="field">First delivery<input id="start" type="date" min="${firstDate()}" value="${state.start}"></label><label class="field wide">Delivery time (IST)<select id="slot">${options(availableSlots(state.start), state.slot)}</select></label></div>${p.days > 1 ? `<details><summary>Choose thali for all ${p.days} consecutive days (weekends and holidays included)</summary><div class="schedule">${sc.map((r) => `<label class="lineRow">${dayLabel(r.date)}<select aria-label="Thali for ${r.date}" data-day="${r.date}">${options({ north: "North thali", south: "South thali" }, r.meal)}</select></label>`).join("")}</div></details>` : ""}</div><div class="panel"><h2>Extras for your lunch</h2><p class="dim">${p.days > 1 ? "Selected extras repeat on every lunch in this plan." : "Choose as many extra portions as you need, up to 9 of each."}</p>${Object.entries(
     extras,
   )
     .map(
@@ -246,24 +238,86 @@ function checkout() {
       "",
     )}</div><div class="panel" id="deliver"><h2>Delivery details</h2>${!live() ? '<p class="help">Try checkout with the sample address. Demo orders last only while this page is open.</p>' : ""}<form id="contactForm" class="formgrid"><label class="field">Customer name<input id="name" autocomplete="name" required maxlength="80" value="${esc(state.contact.name)}"></label><label class="field">Mobile number<input id="phone" type="tel" autocomplete="tel-national" pattern="[0-9]{10}" maxlength="10" required value="${esc(state.contact.phone)}"></label><label class="field wide">Delivery address<textarea id="address" autocomplete="street-address" minlength="5" maxlength="350" required>${esc(state.contact.address)}</textarea></label><div class="field wide"><button type="button" class="secondary" data-act="quote">Check delivery fee</button><small role="status" id="quoteStatus">${esc(state.quoteMessage)}</small></div></form>${live() ? '<p class="privacy">Confirming saves your contact and delivery details to your account so Joy can fulfil the order.</p>' : ""}</div></section><aside id="receipt" class="receipt"></aside></div>`;
 }
+function contactsPage() {
+  const f = state.feedback;
+  const kinds = { Suggestion: "Suggestion", Comment: "Comment", Feedback: "Feedback" };
+  return `<div class="pageHead"><button class="back" data-act="menu">← Back to menu</button><h1 class="pageTitle">Contacts Plus</h1></div>
+    <div class="contactsGrid"><section class="panel"><h2>Joy</h2>
+      <p class="dim">Demo contact details</p>
+      <dl class="contactList"><dt>Phone</dt><dd>9999999999</dd>
+      <dt>Email</dt><dd>dummyjoyemail@gmail.com</dd>
+      <dt>Address</dt><dd>Flat 1, Sample Building, Demo Lane, Powai, Mumbai 400076</dd></dl></section>
+    <section class="panel"><h2>Share a message</h2>
+      <p>${live() ? "Send Joy a suggestion, comment or feedback." : "Demo mode saves your message in this browser tab only."}</p>
+      <form id="feedbackForm"><fieldset ${f.sending ? "disabled" : ""}><label class="field">Type of message
+      <select name="kind">${options(kinds, f.kind)}</select></label>
+      <label class="field">Your message<textarea name="message" rows="5" maxlength="2000" required>${esc(f.message)}</textarea></label>
+      <button class="primary" type="submit">${f.sending ? "Saving…" : live() ? "Send to Joy" : "Save demo feedback"}</button></fieldset>
+      <p id="feedbackStatus" role="status" aria-live="polite">${esc(f.status)}</p></form></section></div>`;
+}
+
+async function submitFeedback(event) {
+  event.preventDefault();
+  const f = state.feedback;
+  if (f.sending) return;
+  const form = event.target;
+  const message = form.elements.message.value.trim();
+  if (!message) {
+    $("#feedbackStatus").textContent = "Please enter a message.";
+    form.elements.message.focus();
+    return;
+  }
+  const kind = form.elements.kind.value;
+  if (f.kind !== kind || f.message.trim() !== message) f.request = null;
+  f.kind = kind;
+  f.message = message;
+  f.request ??= crypto.randomUUID();
+  f.sending = true;
+  f.status = "";
+  render();
+  try {
+    if (live()) {
+      await api("/rest/v1/rpc/joy_submit_feedback", {
+        method: "POST",
+        token: state.session ? await token() : undefined,
+        body: { p_request: f.request, p_kind: kind, p_message: message },
+      });
+      f.status = "Thank you. Your message has been saved for Joy.";
+    } else {
+      const key = "joy-demo-feedback";
+      const messages = JSON.parse(sessionStorage.getItem(key) || "[]");
+      messages.push({ kind, message, created_at: new Date().toISOString() });
+      sessionStorage.setItem(key, JSON.stringify(messages));
+      f.status = "Demo feedback saved in this tab.";
+    }
+    f.message = "";
+    f.request = null;
+  } catch (error) {
+    f.status = errText(error);
+  } finally {
+    f.sending = false;
+    if (state.page === "contacts") render();
+  }
+}
 function receipt() {
   const p = plans[state.plan],
     t = totals();
   $("#receipt").innerHTML =
-    `<p class="eyebrow" style="color:var(--gold)">YOUR ORDER</p><h2>${p.name} lunch plan</h2><small>${p.days} lunch${p.days > 1 ? "es" : ""} · First delivery ${dayLabel(state.start)}</small><div style="margin-top:16px" class="lineRow"><span>Lunches (${p.days} × ${money(p.rate)})</span><b>${money(t.base)}</b></div><div class="lineRow"><span>Extras for ${p.days} delivery day${p.days > 1 ? "s" : ""}</span><b>${money(t.extra)}</b></div><div class="lineRow"><span>Delivery for the plan</span><b>${t.fee === null ? "Awaiting address check" : money(t.fee)}</b></div><div class="lineRow total">Total<strong>${t.total === null ? "—" : money(t.total)}</strong></div><button class="primary" data-act="confirm" ${state.busy ? "disabled" : ""}>${state.busy ? "Saving…" : live() ? (state.session ? "Confirm preorder" : "Sign in to preorder") : "Place demo order"}</button><p class="dim"> ${live() ? "Preorder only. No online payment is taken." : "Demo only. No delivery or payment."}</p><div id="checkoutMsg" role="alert"></div>`;
+    `<p class="eyebrow" style="color:var(--gold)">YOUR ORDER</p><h2>${p.name} lunch plan</h2><small>${p.days} lunch${p.days > 1 ? "es" : ""} · First delivery ${dayLabel(state.start)}</small><div style="margin-top:16px" class="lineRow"><span>Lunches (${p.days} × ${money(p.rate)})</span><b>${money(t.base)}</b></div>${p.discount ? `<p class="orderSaving">${p.discount}% off · You save ${money(planSaving(p))} on lunches compared with daily orders.</p>` : ""}<div class="lineRow"><span>Extras for ${p.days} delivery day${p.days > 1 ? "s" : ""}</span><b>${money(t.extra)}</b></div><div class="lineRow"><span>Delivery for the plan</span><b>${t.fee === null ? "Awaiting address check" : money(t.fee)}</b></div><div class="lineRow total">Total<strong>${t.total === null ? "—" : money(t.total)}</strong></div><button class="primary" data-act="confirm" ${state.busy ? "disabled" : ""}>${state.busy ? "Saving…" : live() ? (state.session ? "Confirm preorder" : "Sign in to preorder") : "Place demo order"}</button><p class="dim"> ${live() ? "Preorder only. No online payment is taken." : "Demo only. No delivery or payment."}</p><div id="checkoutMsg" role="alert"></div>`;
 }
 let revealObserver;
 function render() {
   if (!initialized) return;
   $("#signBtn").textContent = state.session ? "Account" : "Sign in";
-  $("#navMenu").classList.toggle("on", state.page !== "orders");
+  $("#navMenu").classList.toggle("on", ["menu", "checkout"].includes(state.page));
+  $("#navContacts").classList.toggle("on", state.page === "contacts");
   $("#navOrders").classList.toggle("on", state.page === "orders");
   $("#main").innerHTML =
     state.page === "menu"
       ? menu()
       : state.page === "checkout"
         ? checkout()
-        : ordersPage();
+        : state.page === "contacts" ? contactsPage() : ordersPage();
   if (state.page === "checkout") receipt();
   if ("IntersectionObserver" in window) {
     revealObserver?.disconnect();
@@ -554,7 +608,7 @@ async function confirmOrder() {
     const id = await rememberRequest(payload);
     let o;
     if (live()) {
-      const response = await api("/rest/v1/rpc/joy_preorder", {
+      const response = await api("/rest/v1/rpc/joy_preorder_v2", {
         method: "POST",
         token: await token(),
         body: { ...payload, p_request: id },
@@ -691,9 +745,16 @@ document.addEventListener("submit", (e) => {
     e.preventDefault();
     checkDelivery(e.target.querySelector("button"));
   } else if (e.target.id === "authForm") authenticate(e);
+  else if (e.target.id === "feedbackForm") submitFeedback(e);
   else if (e.target.id === "contactForm") e.preventDefault();
 });
 document.addEventListener("input", (e) => {
+  if (e.target.form?.id === "feedbackForm" && ["kind", "message"].includes(e.target.name)) {
+    state.feedback[e.target.name] = e.target.value;
+    state.feedback.status = "";
+    state.feedback.request = null;
+    $("#feedbackStatus").textContent = "";
+  }
   if (["name", "phone", "address"].includes(e.target.id)) {
     state.contact[e.target.id] = e.target.value;
     if (e.target.id === "address") {
@@ -711,8 +772,8 @@ document.addEventListener("change", (e) => {
     render();
   }
   if (t.id === "start") {
-    if (!t.value || t.value < firstDate() || !weekday(t.value)) {
-      toast("Select an upcoming weekday.");
+    if (!t.value || t.value < firstDate()) {
+      toast("Choose an upcoming delivery date.");
       t.value = state.start;
       return;
     }
@@ -730,6 +791,7 @@ $("#signBtn").onclick = () => {
 };
 $("#navMenu").onclick = () => go("menu");
 $("#navOrders").onclick = showOrders;
+$("#navContacts").onclick = () => go("contacts");
 $(".brand").onclick = (e) => {
   e.preventDefault();
   go("menu");

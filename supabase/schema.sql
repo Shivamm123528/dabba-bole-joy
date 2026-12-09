@@ -34,7 +34,7 @@ drop policy if exists joy_order_owner on public.joy_orders;
 create policy joy_order_owner on public.joy_orders for select to authenticated using (user_id=(select auth.uid()));
 
 -- Order amounts are calculated here; the customer never supplies the price.
-create or replace function public.joy_preorder(p_request uuid,p_plan text,p_schedule jsonb,p_slot text,p_extras jsonb,p_contact jsonb)
+create or replace function public.joy_preorder_v2(p_request uuid,p_plan text,p_schedule jsonb,p_slot text,p_extras jsonb,p_contact jsonb)
 returns public.joy_orders language plpgsql security definer set search_path='' as $$
 declare
   uid uuid := auth.uid(); result public.joy_orders; days int; rate int; d date; expected date;
@@ -47,16 +47,16 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(uid::text||p_request::text,0));
   select * into result from public.joy_orders where user_id=uid and request_key=p_request;
   if found then return result; end if;
-  case p_plan when 'daily' then days:=1; rate:=169; when 'weekly' then days:=5; rate:=159;
-    when 'monthly' then days:=20; rate:=154; else raise exception 'Choose a valid plan.'; end case;
+  case p_plan when 'daily' then days:=1; rate:=159; when 'weekly' then days:=7; rate:=151;
+    when 'monthly' then days:=30; rate:=143; else raise exception 'Choose a valid plan.'; end case;
   if jsonb_typeof(p_schedule) is distinct from 'array' or jsonb_array_length(p_schedule)<>days then raise exception 'Check the lunch schedule.'; end if;
   if p_slot is null or p_slot not in ('12:00','12:30','13:00','13:30') then raise exception 'Choose a delivery slot.'; end if;
   for item in select value from jsonb_array_elements(p_schedule) loop
     if coalesce(item->>'meal','') not in ('north','south') or coalesce(item->>'date','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then raise exception 'Invalid meal or date.'; end if;
     d:=(item->>'date')::date;
-    if extract(isodow from d)>5 or (d+p_slot::time)<=local_now then raise exception 'Choose an upcoming weekday slot.'; end if;
-    if expected is not null and expected<>d then raise exception 'Use consecutive weekdays.'; end if;
-    expected:=d+1; while extract(isodow from expected)>5 loop expected:=expected+1; end loop;
+    if (d+p_slot::time)<=local_now then raise exception 'Choose an upcoming delivery slot.'; end if;
+    if expected is not null and expected<>d then raise exception 'Use consecutive calendar days.'; end if;
+    expected:=d+1;
   end loop;
   if jsonb_typeof(p_extras) is distinct from 'object' then raise exception 'Invalid extras.'; end if;
   for extra in select * from jsonb_each_text(p_extras) loop
@@ -77,6 +77,38 @@ begin
     returning * into result;
   return result;
 end $$;
+revoke all on function public.joy_preorder_v2(uuid,text,jsonb,text,jsonb,jsonb) from public,anon;
+grant execute on function public.joy_preorder_v2(uuid,text,jsonb,text,jsonb,jsonb) to authenticated;
+
+-- A previously opened app can still retrieve its confirmed order after an upgrade.
+create or replace function public.joy_preorder(p_request uuid,p_plan text,p_schedule jsonb,p_slot text,p_extras jsonb,p_contact jsonb)
+returns public.joy_orders language plpgsql security invoker set search_path='' as $$
+declare prior public.joy_orders;
+begin
+  select * into prior from public.joy_orders where user_id=auth.uid() and request_key=p_request;
+  if found then return prior; end if;
+  raise exception 'Lunch plans have changed. Refresh the app to see current prices.';
+end $$;
 revoke all on function public.joy_preorder(uuid,text,jsonb,text,jsonb,jsonb) from public,anon;
 grant execute on function public.joy_preorder(uuid,text,jsonb,text,jsonb,jsonb) to authenticated;
+
+create table if not exists public.joy_feedback (
+  id uuid primary key,
+  created_at timestamptz not null default now(),
+  user_id uuid references auth.users(id) on delete set null,
+  kind text not null check (kind in ('Suggestion','Comment','Feedback')),
+  message text not null check (length(trim(message)) between 1 and 2000)
+);
+alter table public.joy_feedback enable row level security;
+revoke all on public.joy_feedback from public,anon,authenticated;
+
+-- Guests and customers may leave feedback. Only the owner dashboard can read it.
+create or replace function public.joy_submit_feedback(p_request uuid, p_kind text, p_message text)
+returns void language sql security definer set search_path='' as $$
+  insert into public.joy_feedback(id,user_id,kind,message)
+  values(p_request,auth.uid(),p_kind,trim(p_message))
+  on conflict (id) do nothing;
+$$;
+revoke all on function public.joy_submit_feedback(uuid,text,text) from public;
+grant execute on function public.joy_submit_feedback(uuid,text,text) to anon,authenticated;
 commit;
