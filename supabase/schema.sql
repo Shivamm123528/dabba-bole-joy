@@ -13,6 +13,15 @@ create table if not exists public.joy_orders (
   contact jsonb not null, base_rupees integer not null, extras_rupees integer not null,
   delivery_rupees integer not null, total_rupees integer not null, unique(user_id,request_key)
 );
+create table if not exists public.joy_delivery_quotes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  address text not null, meters integer not null check (meters between 0 and 999000),
+  created_at timestamptz not null default now()
+);
+alter table public.joy_delivery_quotes enable row level security;
+revoke all on public.joy_delivery_quotes from public,anon,authenticated;
+grant select,insert on public.joy_delivery_quotes to service_role;
 alter table public.joy_profiles enable row level security;
 alter table public.joy_orders enable row level security;
 revoke all on public.joy_profiles, public.joy_orders from public,anon,authenticated;
@@ -54,7 +63,11 @@ begin
     if not (prices ? extra.key) or coalesce(extra.value,'') !~ '^[1-9]$' then raise exception 'Invalid extra portion.'; end if;
     extra_cost:=extra_cost+(prices->>extra.key)::int*extra.value::int;
   end loop;
-  customer:=trim(p_contact->>'name'); mobile:=trim(p_contact->>'phone'); destination:=trim(p_contact->>'address'); km:=(p_contact->>'distance_km')::numeric;
+  customer:=trim(p_contact->>'name'); mobile:=trim(p_contact->>'phone'); destination:=trim(p_contact->>'address');
+  select round(q.meters/1000.0,1) into km from public.joy_delivery_quotes q
+    where q.id=(p_contact->>'quote_id')::uuid and q.user_id=uid
+      and q.address=destination and q.created_at > now()-interval '30 minutes';
+  if km is null then raise exception 'Check the delivery fee again for this address.'; end if;
   profile_snapshot:=jsonb_build_object('name',customer,'phone',mobile,'address',destination,'distance_km',km);
   insert into public.joy_profiles(user_id,name,phone,address,distance_km) values(uid,customer,mobile,destination,km)
   on conflict(user_id) do update set name=excluded.name,phone=excluded.phone,address=excluded.address,distance_km=excluded.distance_km;

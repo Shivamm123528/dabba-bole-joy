@@ -108,7 +108,9 @@ const state = {
   slot: null,
   perDay: {},
   extras: {},
-  contact: { name: "", phone: "", address: "", distance_km: 3 },
+  contact: { name: "", phone: "", address: "" },
+  quote: null,
+  quoteMessage: "",
   orders: [],
   demoOrders: [],
   session: null,
@@ -157,9 +159,8 @@ function totals() {
         0,
       ),
     fee =
-      p.days *
-      Math.round(40 * Math.max(0, Number(state.contact.distance_km) - 3));
-  return { base, extra, fee, total: base + extra + fee };
+      state.quote ? p.days * state.quote.fee : null;
+  return { base, extra, fee, total: fee === null ? null : base + extra + fee };
 }
 let pendingResize = false;
 function post(type, info = {}) {
@@ -212,7 +213,7 @@ function selection(k) {
 }
 function menu() {
   const plan = plans[state.plan];
-  return `<section class="hero"><div class="heroCopy"><p class="eyebrow">JOY’S HOME KITCHEN · POWAI</p><h1>Lunch from<br><em>Joy’s kitchen.</em></h1><p class="bodycopy">Home-cooked North and South thalis, delivered for your weekday lunch.</p><button class="primary" data-act="browse">Choose your thali ↓</button></div><div class="heroPic" role="img" aria-label="Joy's vegetarian lunchbox being handed over"></div></section><div class="svc"><span><strong>Delivery</strong> 12–2 pm</span><span><strong>Free</strong> within 3 km</span><span>₹40 per extra km</span>${live() ? "" : '<span class="mode">Demo kitchen · sample orders</span>'}</div><section id="menu"><div class="menuhead"><div><h2>On the menu</h2><p>Every box comes with cucumber, onion, lemon, mango pickle and a gulab jamun.</p></div><select aria-label="Display plan prices" id="menuPlan" class="planpick">${Object.keys(plans).map(selection).join("")}</select></div><div class="cards">${Object.entries(
+  return `<section class="hero"><div class="heroCopy"><img class="heroLogo" src="assets/logo.webp" alt="Dabba Bole Joy"><h1>Choose your lunch</h1><form id="addressForm" class="addressBar"><label class="field" for="address">Delivery address<input id="address" autocomplete="street-address" minlength="5" maxlength="350" required placeholder="Building, street, locality and PIN code" value="${esc(state.contact.address)}"></label><button class="primary" type="button" data-act="quote">Check delivery fee</button><small id="quoteStatus" role="status">${esc(state.quoteMessage)}</small></form></div></section><div class="svc"><span><strong>Delivery</strong> 12–2 pm</span><span><strong>Free</strong> within 3 km</span><span>₹40 per extra km</span>${live() ? "" : '<span class="mode">Demo kitchen · sample orders</span>'}</div><section id="menu"><div class="menuhead"><div><h2>On the menu</h2><p>Every box comes with cucumber, onion, lemon, mango pickle and a gulab jamun.</p></div><select aria-label="Display plan prices" id="menuPlan" class="planpick">${Object.keys(plans).map(selection).join("")}</select></div><div class="cards">${Object.entries(
     meals,
   )
     .map(
@@ -243,14 +244,15 @@ function checkout() {
     )
     .join(
       "",
-    )}</div><div class="panel" id="deliver"><h2>Delivery details</h2>${!live() ? '<p class="help">Try checkout with the sample address. Demo orders last only while this page is open.</p>' : ""}<form id="contactForm" class="formgrid"><label class="field">Customer name<input id="name" autocomplete="name" required maxlength="80" value="${esc(state.contact.name)}"></label><label class="field">Mobile number<input id="phone" type="tel" autocomplete="tel-national" pattern="[0-9]{10}" maxlength="10" required value="${esc(state.contact.phone)}"></label><label class="field wide">Delivery address<textarea id="address" autocomplete="street-address" minlength="5" maxlength="350" required>${esc(state.contact.address)}</textarea></label><label class="field">Distance from kitchen (km)<input id="distance_km" type="number" min="0" max="999" step=".1" required value="${esc(state.contact.distance_km)}"></label></form><p class="dim">Enter the delivery distance agreed with Joy. The first 3 km are free on each delivery.</p>${live() ? '<p class="privacy">Confirming saves your contact and delivery details to your account so Joy can fulfil the order.</p>' : ""}</div></section><aside id="receipt" class="receipt"></aside></div>`;
+    )}</div><div class="panel" id="deliver"><h2>Delivery details</h2>${!live() ? '<p class="help">Try checkout with the sample address. Demo orders last only while this page is open.</p>' : ""}<form id="contactForm" class="formgrid"><label class="field">Customer name<input id="name" autocomplete="name" required maxlength="80" value="${esc(state.contact.name)}"></label><label class="field">Mobile number<input id="phone" type="tel" autocomplete="tel-national" pattern="[0-9]{10}" maxlength="10" required value="${esc(state.contact.phone)}"></label><label class="field wide">Delivery address<textarea id="address" autocomplete="street-address" minlength="5" maxlength="350" required>${esc(state.contact.address)}</textarea></label><div class="field wide"><button type="button" class="secondary" data-act="quote">Check delivery fee</button><small role="status" id="quoteStatus">${esc(state.quoteMessage)}</small></div></form>${live() ? '<p class="privacy">Confirming saves your contact and delivery details to your account so Joy can fulfil the order.</p>' : ""}</div></section><aside id="receipt" class="receipt"></aside></div>`;
 }
 function receipt() {
   const p = plans[state.plan],
     t = totals();
   $("#receipt").innerHTML =
-    `<p class="eyebrow" style="color:var(--gold)">YOUR ORDER</p><h2>${p.name} lunch plan</h2><small>${p.days} lunch${p.days > 1 ? "es" : ""} · First delivery ${dayLabel(state.start)}</small><div style="margin-top:16px" class="lineRow"><span>Lunches (${p.days} × ${money(p.rate)})</span><b>${money(t.base)}</b></div><div class="lineRow"><span>Extras for ${p.days} delivery day${p.days > 1 ? "s" : ""}</span><b>${money(t.extra)}</b></div><div class="lineRow"><span>Delivery for the plan</span><b>${money(t.fee)}</b></div><div class="lineRow total">Total<strong>${money(t.total)}</strong></div><button class="primary" data-act="confirm" ${state.busy ? "disabled" : ""}>${state.busy ? "Saving…" : live() ? (state.session ? "Confirm preorder" : "Sign in to preorder") : "Place demo order"}</button><p class="dim"> ${live() ? "Preorder only. No online payment is taken." : "Demo only. No delivery or payment."}</p><div id="checkoutMsg" role="alert"></div>`;
+    `<p class="eyebrow" style="color:var(--gold)">YOUR ORDER</p><h2>${p.name} lunch plan</h2><small>${p.days} lunch${p.days > 1 ? "es" : ""} · First delivery ${dayLabel(state.start)}</small><div style="margin-top:16px" class="lineRow"><span>Lunches (${p.days} × ${money(p.rate)})</span><b>${money(t.base)}</b></div><div class="lineRow"><span>Extras for ${p.days} delivery day${p.days > 1 ? "s" : ""}</span><b>${money(t.extra)}</b></div><div class="lineRow"><span>Delivery for the plan</span><b>${t.fee === null ? "Awaiting address check" : money(t.fee)}</b></div><div class="lineRow total">Total<strong>${t.total === null ? "—" : money(t.total)}</strong></div><button class="primary" data-act="confirm" ${state.busy ? "disabled" : ""}>${state.busy ? "Saving…" : live() ? (state.session ? "Confirm preorder" : "Sign in to preorder") : "Place demo order"}</button><p class="dim"> ${live() ? "Preorder only. No online payment is taken." : "Demo only. No delivery or payment."}</p><div id="checkoutMsg" role="alert"></div>`;
 }
+let revealObserver;
 function render() {
   if (!initialized) return;
   $("#signBtn").textContent = state.session ? "Account" : "Sign in";
@@ -263,6 +265,18 @@ function render() {
         ? checkout()
         : ordersPage();
   if (state.page === "checkout") receipt();
+  if ("IntersectionObserver" in window) {
+    revealObserver?.disconnect();
+    revealObserver = new IntersectionObserver((entries, observer) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("in-view");
+          observer.unobserve(entry.target);
+        }
+      }
+    });
+    document.querySelectorAll(".card,.planTile").forEach((element) => revealObserver.observe(element));
+  }
   resize();
 }
 function dialog(title, body) {
@@ -323,10 +337,10 @@ async function token() {
 }
 async function loadProfile() {
   const rows = await api(
-    "/rest/v1/joy_profiles?select=name,phone,address,distance_km&limit=1",
+    "/rest/v1/joy_profiles?select=name,phone,address&limit=1",
     { token: await token() },
   );
-  if (rows?.[0]) state.contact = rows[0];
+  if (rows?.[0] && !state.contact.address) state.contact = rows[0];
 }
 function auth() {
   if (state.session) {
@@ -465,6 +479,43 @@ async function rememberRequest(payload) {
   } catch {}
   return previous.id;
 }
+async function checkDelivery(button) {
+  const address = state.contact.address.trim();
+  if (!$("#address").reportValidity()) return;
+  if (live() && !state.session) {
+    state.authMode = "signin";
+    auth();
+    return;
+  }
+  const userId = state.session?.user.id;
+  button.disabled = true;
+  state.quote = null;
+  state.quoteMessage = "Checking delivery…";
+  $("#quoteStatus").textContent = state.quoteMessage;
+  if ($("#receipt")) receipt();
+  try {
+    let quote;
+    if (live()) {
+      quote = await api("/functions/v1/delivery-quote", {
+        method: "POST", token: await token(), body: { address },
+      });
+    } else {
+      if (address !== "Sample pickup point, Powai")
+        throw Error("For the demo, use “Sample pickup point, Powai”.");
+      quote = { id: "demo", fee: 0 };
+    }
+    if (state.contact.address.trim() !== address || state.session?.user.id !== userId) return;
+    state.quote = { ...quote, address };
+    state.quoteMessage = (live() ? "Delivery" : "Sample delivery") + " · " + money(quote.fee) + " per lunch.";
+  } catch (error) {
+    if (state.contact.address.trim() === address) state.quoteMessage = errText(error);
+  } finally {
+    button.disabled = false;
+    if ($("#quoteStatus")) $("#quoteStatus").textContent = state.quoteMessage;
+    if ($("#receipt")) receipt();
+  }
+}
+
 async function confirmOrder() {
   if (state.busy) return;
   if (live() && !state.session) {
@@ -473,10 +524,12 @@ async function confirmOrder() {
     return;
   }
   if (!$("#contactForm").reportValidity()) return;
-  const contact = {
-    ...state.contact,
-    distance_km: Number(state.contact.distance_km),
-  };
+  if (!state.quote || state.quote.address !== state.contact.address.trim()) {
+    $("#address").focus();
+    toast("Check the delivery fee before confirming.");
+    return;
+  }
+  const contact = { ...state.contact, address: state.quote.address, quote_id: state.quote.id };
   if (!contact.name.trim() || contact.address.trim().length < 5) {
     toast("Enter a name and delivery address.");
     return;
@@ -597,6 +650,9 @@ document.addEventListener("click", async (e) => {
       receipt();
       break;
     }
+    case "quote":
+      await checkDelivery(el);
+      break;
     case "confirm":
       await confirmOrder();
       break;
@@ -618,8 +674,10 @@ document.addEventListener("click", async (e) => {
       try {
         await api("/auth/v1/logout", { method: "POST", token: await token() });
       } catch {}
+      state.quote = null;
+      state.quoteMessage = "";
       setSession(null);
-      state.contact = { name: "", phone: "", address: "", distance_km: 3 };
+      state.contact = { name: "", phone: "", address: "" };
       state.orders = [];
       state.pending = null;
       $("#modal").close();
@@ -629,13 +687,21 @@ document.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("submit", (e) => {
-  if (e.target.id === "authForm") authenticate(e);
+  if (e.target.id === "addressForm") {
+    e.preventDefault();
+    checkDelivery(e.target.querySelector("button"));
+  } else if (e.target.id === "authForm") authenticate(e);
   else if (e.target.id === "contactForm") e.preventDefault();
 });
 document.addEventListener("input", (e) => {
-  if (["name", "phone", "address", "distance_km"].includes(e.target.id)) {
+  if (["name", "phone", "address"].includes(e.target.id)) {
     state.contact[e.target.id] = e.target.value;
-    if (e.target.id === "distance_km") receipt();
+    if (e.target.id === "address") {
+      state.quote = null;
+      state.quoteMessage = "";
+      $("#quoteStatus").textContent = "";
+      if ($("#receipt")) receipt();
+    }
   }
 });
 document.addEventListener("change", (e) => {
@@ -678,7 +744,6 @@ async function init(url = "", key = "") {
       name: "Demo customer",
       phone: "9000000000",
       address: "Sample pickup point, Powai",
-      distance_km: 3,
     };
   render();
   if (live() && state.session) {

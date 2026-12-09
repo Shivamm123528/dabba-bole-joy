@@ -759,3 +759,43 @@ summary {
   font-size: 11px;
   font-weight: 400;
 }
+
+/* A warm watermark sits behind the headline, with a full-colour logo in the masthead. */
+body { background: radial-gradient(ellipse at 12% 5%, #ffecae, transparent 60%), #fff6dc; }
+header { min-height: 110px; }
+.brand img { width: clamp(90px, 10vw, 145px); height: 100px; }
+.hero { position: relative; isolation: isolate; background: #ffedbc; }
+.hero::before {
+  content: ""; position: absolute; inset: 0 47% 0 0; z-index: -1;
+  background: url("assets/logo.webp") right center / auto 91% no-repeat;
+  opacity: .13; mix-blend-mode: multiply; pointer-events: none;
+}
+.heroCopy h1 { color: #624631; }
+.planTile { background: #fff9e8; }
+@media (max-width: 560px) {
+  header { flex-wrap: wrap; gap: 2px 10px; padding: 8px 0; }
+  .brand img { width: 82px; height: 68px; }
+  .brand span { display: none; }
+  .hero { display: block; }
+  .hero::before { inset: 0; opacity: .12; }
+  .heroCopy { padding: 26px 22px; max-width: 85%; }
+  .heroPic { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .in-view { animation: rise-in .48s ease-out both; }
+  .primary { transition: background-color .18s, transform .18s; }
+  .primary:hover { transform: translateY(-1px); }
+  @keyframes rise-in { from { opacity: .65; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+}
+.hero { display: block; min-height: auto; border: 1px solid #ebd393; }
+.hero::before { inset: 0; background-size: auto 150%; background-position: 5% 46%; opacity: .12; }
+.heroCopy { text-align: center; margin: auto; max-width: 850px; padding: 22px clamp(15px, 3vw, 42px) 24px; }
+.heroLogo { width: clamp(135px, 15vw, 212px); mix-blend-mode: multiply; display: block; margin: 0 auto 8px; }
+.hero h1 { font-size: clamp(36px, 4vw, 57px); letter-spacing: -.045em; }
+.addressBar { background: #fffaf0e8; border: 1px solid #d8bd84; border-radius: 12px; margin: 18px auto 0; padding: 13px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 4px 12px; text-align: left; }
+.addressBar small:not(:empty) { grid-column: 1/-1; color: var(--ink); margin-top: 4px; }
+.addressBar small:empty { display: none; }
+@media (max-width: 560px) {
+  .addressBar { grid-template-columns: 1fr; gap: 8px; }
+  .heroCopy { max-width: 100%; }
+}
